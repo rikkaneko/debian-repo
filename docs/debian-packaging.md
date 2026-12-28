@@ -76,6 +76,8 @@ bash scripts/package-debian.sh \
 | `--skip-fetch` | `DEBREPO_SKIP_FETCH` | `false`; reuse existing prefetch cache without network fetch |
 | `--no-sign-build` | `DEBREPO_NO_SIGN_BUILD` | `false`; unsigned build metadata; repository signing remains mandatory |
 | `--ci` | `DEBREPO_CI`, fallback `CI` | `false`; enforce `sudo -n` and noninteractive GPG (`--pinentry-mode error`) |
+| *(env only)* | `TMPDIR` | `/tmp`; base directory for the temporary build copy (`<pkg>-workflow.*`); set to a larger filesystem (for example, `/var/tmp`) when `/tmp` is a small `tmpfs` |
+| *(env only)* | `GNUPGHOME` | Optional GPG keyring directory containing the signing key |
 | `--help` | N/A | Print usage without side effects |
 
 CLI arguments always override environment variables. Boolean environment variables accept `true`/`false` or `1`/`0`. Relative paths resolve from the caller's working directory. `--action repo` does not require the upstream submodule to be checked out.

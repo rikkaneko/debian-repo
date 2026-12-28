@@ -44,6 +44,7 @@ Additional per-package toolchains (for example, `rustup` toolchain `1.100.1` for
 | `DEBREPO_OUTPUT_DIR` | Verified build artifact output directory (default: `dist/<pkg>`) |
 | `DEBREPO_CACHE_DIR` | Reusable prefetch cache directory (default: `.cache/<pkg>`) |
 | `DEBREPO_MARCH` | Target microarchitecture override (default: `x86-64-v3` on `amd64`, `armv8.2-a+crypto` on `arm64`; `baseline` resets) |
+| `TMPDIR` | Base directory for temporary build and scaffolding workspaces (default: `/tmp`; set to e.g. `/var/tmp` when `/tmp` is a small `tmpfs`) |
 | `GNUPGHOME` | Optional GPG keyring directory containing the signing key |
 
 ### Local Test Environment
