@@ -1,0 +1,6 @@
+[submodule "pnpm/pnpm"]
+	path = pnpm/pnpm
+	url = https://github.com/pnpm/pnpm.git
+[submodule "podlet/podlet"]
+	path = podlet/podlet
+	url = https://github.com/containers/podlet.git

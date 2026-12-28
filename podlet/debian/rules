@@ -1,0 +1,70 @@
+#!/usr/bin/make -f
+
+include /usr/share/dpkg/architecture.mk
+include /usr/share/rustc/architecture.mk
+
+# These definitions support native Debian 13 builds on the two published architectures.
+ifeq ($(DEB_HOST_ARCH),amd64)
+DEBREPO_MARCH := $(or $(strip $(DEBREPO_MARCH)),x86-64-v3)
+else ifeq ($(DEB_HOST_ARCH),arm64)
+DEBREPO_MARCH := $(or $(strip $(DEBREPO_MARCH)),armv8.2-a+crypto)
+else
+$(error Unsupported architecture $(DEB_HOST_ARCH); use amd64 or arm64)
+endif
+ifneq ($(DEB_BUILD_ARCH),$(DEB_HOST_ARCH))
+$(error Cross-compilation is not supported; build on the target architecture)
+endif
+
+# Apply default microarchitecture targeting to both C/C++ and Rust codegen;
+# override with DEBREPO_MARCH=baseline (or another target) or DEBREPO_RUSTFLAGS.
+ifneq ($(DEBREPO_MARCH),baseline)
+export DEB_CFLAGS_MAINT_APPEND := -march=$(DEBREPO_MARCH)
+export DEB_CXXFLAGS_MAINT_APPEND := -march=$(DEBREPO_MARCH)
+endif
+ifeq ($(DEBREPO_MARCH),baseline)
+ARCH_RUSTFLAGS :=
+else ifeq ($(DEBREPO_MARCH),x86-64-v3)
+ARCH_RUSTFLAGS := -C target-cpu=x86-64-v3
+else ifeq ($(DEBREPO_MARCH),armv8.2-a+crypto)
+# Stable rustc feature equivalents for ARMv8.2-A + Crypto (LSE, RDM, DPB, AES/PMULL, SHA1/SHA256).
+ARCH_RUSTFLAGS := -C target-feature=+lse,+rdm,+dpb,+aes,+sha2
+else ifeq ($(DEBREPO_MARCH),armv8.2-a)
+ARCH_RUSTFLAGS := -C target-feature=+lse,+rdm,+dpb
+else ifeq ($(DEBREPO_MARCH),armv8-a)
+ARCH_RUSTFLAGS := -C target-cpu=generic
+else
+ARCH_RUSTFLAGS := -C target-cpu=$(DEBREPO_MARCH)
+endif
+ifdef DEBREPO_RUSTFLAGS
+ARCH_RUSTFLAGS := $(DEBREPO_RUSTFLAGS)
+endif
+
+export DEB_BUILD_MAINT_OPTIONS := hardening=+all
+include /usr/share/dpkg/buildflags.mk
+
+# Prefetch into this local cache before dpkg-buildpackage; build and test never fetch crates.
+export CARGO_HOME := $(CURDIR)/.debian-cargo-home
+export CARGO_TARGET_DIR := $(CURDIR)/target/debian
+export CARGO_NET_OFFLINE := true
+export DEB_HOST_RUST_TYPE
+export CARGO_PROFILE_RELEASE_DEBUG := 2
+export CARGO_PROFILE_RELEASE_STRIP := none
+export RUSTFLAGS := $(strip $(ARCH_RUSTFLAGS) -C debuginfo=2 $(foreach flag,$(LDFLAGS),-C link-arg=$(flag)))
+unexport CARGO_ENCODED_RUSTFLAGS
+JOBS := $(or $(patsubst parallel=%,%,$(filter parallel=%,$(DEB_BUILD_OPTIONS))),1)
+
+# Inline make recipes avoid tab indentation; dh owns the standard packaging sequence.
+%:; dh $@ --buildsystem=none;
+
+override_dh_auto_build:; cargo build --release --locked --offline --target $(DEB_HOST_RUST_TYPE) --jobs $(JOBS);
+
+ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
+override_dh_auto_test:; cargo test --release --locked --offline --target $(DEB_HOST_RUST_TYPE) --jobs $(JOBS);
+else
+override_dh_auto_test:;
+endif
+
+override_dh_installchangelogs:; dh_installchangelogs CHANGELOG.md;
+
+# dpkg-buildpackage cleans before building; the prefetched registry must survive that clean.
+override_dh_clean:; dh_clean --exclude=.debian-cargo-home;

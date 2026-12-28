@@ -1,0 +1,20 @@
+# Build outputs, caches, and local APT repositories
+dist/
+.cache/
+*.deb
+*.changes
+*.buildinfo
+*.dsc
+*.tar.*
+
+# Python test tooling
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+
+# Editor and OS files
+.DS_Store
+
+# agent reports
+reports/
