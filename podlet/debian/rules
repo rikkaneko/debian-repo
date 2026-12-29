@@ -1,12 +1,14 @@
 #!/usr/bin/make -f
 
 include /usr/share/dpkg/architecture.mk
-include /usr/share/rustc/architecture.mk
 
-# These definitions support native Debian 13 builds on the two published architectures.
+# These definitions support native Debian 13 builds on the two published architectures
+# without depending on Debian's APT rustc package for /usr/share/rustc/architecture.mk.
 ifeq ($(DEB_HOST_ARCH),amd64)
+DEB_HOST_RUST_TYPE := x86_64-unknown-linux-gnu
 DEBREPO_MARCH := $(or $(strip $(DEBREPO_MARCH)),x86-64-v3)
 else ifeq ($(DEB_HOST_ARCH),arm64)
+DEB_HOST_RUST_TYPE := aarch64-unknown-linux-gnu
 DEBREPO_MARCH := $(or $(strip $(DEBREPO_MARCH)),armv8.2-a+crypto)
 else
 $(error Unsupported architecture $(DEB_HOST_ARCH); use amd64 or arm64)

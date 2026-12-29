@@ -4,8 +4,6 @@ Priority: optional
 Maintainer: Joe Ma <rikkaneko23@gmail.com>
 Build-Depends:
  debhelper-compat (= 13),
- cargo (>= 1.85),
- rustc (>= 1.85),
 Standards-Version: 4.7.0
 Rules-Requires-Root: no
 Homepage: https://github.com/containers/podlet

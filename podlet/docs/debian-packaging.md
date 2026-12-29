@@ -5,7 +5,11 @@ For shared Debian 13 build commands, CLI options, APT repository management, `rs
 
 ## Toolchain Requirements
 
-Debian 13 (Trixie) provides Rust 1.85.1 (`cargo`, `rustc`), matching Podlet's declared Rust 1.85 minimum. Passing `--install-deps` to `scripts/package-debian.sh --package podlet` installs Debian's `cargo`, `rustc`, and `jq` alongside standard packaging tools.
+Podlet requires Rust `>= 1.85`. You can build with either:
+- **Debian 13's system Rust packages** (`cargo` / `rustc` 1.85.1), or
+- **A `rustup` / local Rust `>= 1.85` toolchain on `PATH`** (either Debian's APT `rustup` package or user-space `~/.cargo/bin`).
+
+`podlet/debian/control` intentionally omits `cargo` and `rustc` from `Build-Depends:` and `podlet/debian/rules` defines `DEB_HOST_RUST_TYPE` inline (avoiding `/usr/share/rustc/architecture.mk`) so `dpkg-buildpackage` works cleanly with any Rust `>= 1.85` toolchain. Passing `--install-deps` to `scripts/package-debian.sh --package podlet` installs `jq` plus Debian's `cargo`/`rustc` only when `cargo` or `rustc` is absent from `PATH`, avoiding APT conflicts with an existing `rustup` installation.
 
 Preserve `Cargo.lock` and do not use `cargo update` or `--ignore-rust-version` if a future upstream update raises the Rust requirement; resolve the toolchain requirement explicitly instead.
 

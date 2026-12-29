@@ -98,13 +98,17 @@ class TestManagedDebianMetadata(unittest.TestCase):
     self.assertIn("Source: podlet\n", control)
     self.assertIn("Package: podlet\n", control)
     self.assertIn("Architecture: amd64 arm64\n", control)
-    self.assertIn("cargo (>= 1.85)", control)
-    self.assertIn("rustc (>= 1.85)", control)
+    self.assertIn("debhelper-compat (= 13)", control)
+    self.assertNotIn("cargo", control)
+    self.assertNotIn("rustc", control)
     self.assertIn("Recommends: podman\n", control)
 
     rules_path: Path = podlet_deb / "rules"
     self.assertTrue(bool(rules_path.stat().st_mode & stat.S_IXUSR), "podlet/debian/rules must be executable")
     rules: str = rules_path.read_text(encoding="utf-8")
+    self.assertNotIn("include /usr/share/rustc/architecture.mk", rules)
+    self.assertIn("DEB_HOST_RUST_TYPE := x86_64-unknown-linux-gnu", rules)
+    self.assertIn("DEB_HOST_RUST_TYPE := aarch64-unknown-linux-gnu", rules)
     self.assertIn("DEBREPO_MARCH := $(or $(strip $(DEBREPO_MARCH)),x86-64-v3)", rules)
     self.assertIn("DEBREPO_MARCH := $(or $(strip $(DEBREPO_MARCH)),armv8.2-a+crypto)", rules)
     self.assertIn("DEB_CFLAGS_MAINT_APPEND := -march=$(DEBREPO_MARCH)", rules)
@@ -831,8 +835,29 @@ print(val)
     self.assertTrue((out_dir / "0.3.2-1/amd64/podlet_0.3.2-1_amd64.deb").is_file())
     log_text: str = self.log_file.read_text(encoding="utf-8")
     apt_installs: List[str] = [line for line in log_text.splitlines() if line.startswith("apt-get install ")]
-    self.assertIn(" cargo", apt_installs[0])
-    self.assertIn(" rustc", apt_installs[0])
+    # When cargo/rustc are already on PATH (e.g., rustup), --install-deps must not install conflicting APT cargo/rustc.
+    self.assertIn(" jq", apt_installs[0])
+    self.assertNotIn(" cargo", apt_installs[0])
+    self.assertNotIn(" rustc", apt_installs[0])
+
+    # Older rustc (< 1.85) must be rejected cleanly with guidance for both Debian and rustup.
+    res_old: subprocess.CompletedProcess[str] = self._run_workflow(
+      [
+        "--package",
+        "podlet",
+        "--action",
+        "build",
+        "--username",
+        "Podlet Maint",
+        "--email",
+        "maint@example.com",
+        "--no-sign-build",
+      ],
+      extra_env={"FAKE_RUSTC_VERSION": "1.84.0"},
+    )
+    self.assertNotEqual(res_old.returncode, 0)
+    self.assertIn("podlet requires rustc >= 1.85", res_old.stderr)
+    self.assertIn("rustup", res_old.stderr)
 
     # Broken Quadlet output must fail smoke check and publish nothing.
     out_fail: Path = self.root / "out-podlet-fail"
@@ -855,6 +880,32 @@ print(val)
     self.assertNotEqual(res_fail.returncode, 0)
     self.assertIn("expected Quadlet", res_fail.stderr)
     self.assertFalse((out_fail / "0.3.2-1/amd64").exists())
+
+    # When rustc is absent from PATH, missing-tool guidance and --install-deps both include cargo/rustc.
+    (self.fake_bin / "rustc").unlink()
+    self.log_file.unlink()
+    res_missing: subprocess.CompletedProcess[str] = self._run_workflow(
+      [
+        "--package",
+        "podlet",
+        "--action",
+        "build",
+        "--username",
+        "Podlet Maint",
+        "--email",
+        "maint@example.com",
+        "--no-sign-build",
+        "--install-deps",
+      ],
+    )
+    self.assertNotEqual(res_missing.returncode, 0)
+    self.assertIn("Missing required tools: rustc", res_missing.stderr)
+    self.assertIn("rustup", res_missing.stderr)
+    missing_apt_installs: List[str] = [
+      line for line in self.log_file.read_text(encoding="utf-8").splitlines() if line.startswith("apt-get install ")
+    ]
+    self.assertIn(" cargo", missing_apt_installs[0])
+    self.assertIn(" rustc", missing_apt_installs[0])
 
   def test_non_rust_arch_all_package_works_without_cargo_or_rustc(self) -> None:
     # Remove rustc/cargo from fake_bin to prove package-debian.sh has zero hardcoded Rust requirements.

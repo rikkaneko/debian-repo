@@ -80,7 +80,7 @@ Review and complete every file under `<pkg>/debian/`:
 - `Source:` and `Package:` match `<pkg>`.
 - `Section:` accurate Debian section (`devel`, `utils`, `net`, `admin`, `interpreters`, etc.).
 - `Priority: optional`, `Standards-Version: 4.7.0`, `Rules-Requires-Root: no`.
-- `Build-Depends:` includes `debhelper-compat (= 13)` plus exact Debian build packages. If the package uses a non-Debian toolchain (like `rustup` for `pnpm`), omit the older Debian compiler package from `Build-Depends:` and validate it in `pkg_check_toolchain`.
+- `Build-Depends:` includes `debhelper-compat (= 13)` plus exact Debian build packages. For Rust packages that should work with either Debian's `rustc`/`cargo` or a `rustup`/local toolchain on `PATH` (as in `pnpm` and `podlet`), omit `cargo` and `rustc` from `Build-Depends:`, define `DEB_HOST_RUST_TYPE` inline in `debian/rules` (avoiding `/usr/share/rustc/architecture.mk`), and validate the minimum `rustc` version inside `pkg_check_toolchain`.
 - `Architecture:` set to `amd64 arm64` for compiled binaries or `all` for architecture-independent packages.
 - `Depends:` `${shlibs:Depends}, ${misc:Depends}` for compiled binaries, or `${misc:Depends}` plus runtime interpreter for `Architecture: all`.
 - `Recommends:` / `Suggests:` only genuine optional runtime companions (`ca-certificates`, `git`, `podman`, etc.).
