@@ -316,8 +316,8 @@ prepare_hook_snippet='';
 case "$build_system" in
   rust)
     required_files_snippet=$'  Cargo.toml\n  Cargo.lock';
-    build_deps_snippet='cargo rustc jq';
-    build_tools_snippet='cargo rustc jq';
+    build_deps_snippet='cargo rustc';
+    build_tools_snippet='cargo rustc';
     cache_mount_rel='.debian-cargo-home';
     lockfiles_snippet='Cargo.lock';
     IFS= read -r -d '' prepare_hook_snippet <<'EOF' || true;
@@ -430,17 +430,6 @@ mv -- "$staging_dir/debian" "$pkg_dir/debian";
   if [[ -n "$prepare_hook_snippet" ]]; then
     printf '\n%s' "$prepare_hook_snippet";
   fi;
-  cat <<EOF
-
-# Verify the extracted package payload offline before publishing artifacts.
-pkg_smoke_test() {
-  if [[ ! -x "\$extracted_dir/usr/bin/$package" ]]; then
-    printf 'Expected executable /usr/bin/%s in extracted package.\\n' '$package' >&2;
-    exit 1;
-  fi;
-  "\$extracted_dir/usr/bin/$package" --version;
-}
-EOF
 } > "$pkg_dir/package.sh";
 
 if [[ ! -f "$pkg_dir/docs/debian-packaging.md" ]]; then
@@ -468,7 +457,7 @@ bash scripts/package-debian.sh \\
 - **Target microarchitectures:** Defaults to \`x86-64-v3\` (\`amd64\`) and \`armv8.2-a+crypto\` (\`arm64\`) for compiled packages; override via \`--march\` / \`DEBREPO_MARCH\` or \`PKG_AMD64_MARCH\` / \`PKG_ARM64_MARCH\` in \`$package/package.sh\`.
 - **Runtime dependencies:** Shared libraries calculated via \`\${shlibs:Depends}\`; document any \`Recommends\` / \`Suggests\` here.
 - **Lintian notes:** Document any expected warnings or justified overrides in \`$package/debian/${package}.lintian-overrides\`.
-- **Smoke check:** Document how \`pkg_smoke_test\` in \`$package/package.sh\` validates the extracted binary offline.
+- **Official tests:** Document the upstream test command executed by \`override_dh_auto_test\` in \`$package/debian/rules\`.
 EOF
 fi;
 

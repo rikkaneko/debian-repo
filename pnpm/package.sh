@@ -1,5 +1,5 @@
 # Package manifest for pnpm. Sourced by scripts/package-debian.sh.
-# Keeps upstream pnpm/pnpm untouched while preserving pnpm's pinned Rust toolchain and smoke checks.
+# Keeps upstream pnpm/pnpm untouched while enforcing pnpm's pinned Rust toolchain and offline build.
 
 # shellcheck disable=SC2034
 PKG_NAME='pnpm';
@@ -12,8 +12,6 @@ PKG_REQUIRED_FILES=(
   Cargo.toml
   Cargo.lock
   rust-toolchain.toml
-  pnpm/npm/pnpm/package.json
-  pnpm/crates/config/src/defaults.rs
 );
 # shellcheck disable=SC2034
 PKG_SOURCE_EXCLUDES=(
@@ -23,9 +21,9 @@ PKG_SOURCE_EXCLUDES=(
 );
 # Debian 13's rustc/cargo packages (1.85.1) are intentionally omitted because pnpm requires rust-toolchain.toml.
 # shellcheck disable=SC2034
-PKG_BUILD_DEPS=(cmake pkg-config git jq);
+PKG_BUILD_DEPS=(cmake pkg-config git);
 # shellcheck disable=SC2034
-PKG_BUILD_TOOLS=(cargo rustc cmake pkg-config git jq);
+PKG_BUILD_TOOLS=(cargo rustc cmake pkg-config git);
 # shellcheck disable=SC2034
 PKG_CACHE_MOUNT_REL='.debian-cargo-home';
 # shellcheck disable=SC2034
@@ -101,57 +99,4 @@ pkg_prepare_build() {
     CARGO_NET_OFFLINE=false cargo fetch --locked --target "$rust_target";
   fi;
   export CARGO_NET_OFFLINE=true;
-}
-
-# Verify version alignment and offline CLI behavior on the extracted binary outside the checkout.
-pkg_smoke_test() {
-  local upstream_version binary_version;
-  upstream_version="$(jq -er '.version' "$source_dir/pnpm/npm/pnpm/package.json")";
-  if [[ -z "$upstream_version" ]] \
-    || ! grep -Fq "PNPM_VERSION: &str = \"$upstream_version\"" "$source_dir/pnpm/crates/config/src/defaults.rs"; then
-    printf 'Upstream pnpm version mismatch between package.json and defaults.rs: %s\n' "${upstream_version:-empty}" >&2;
-    exit 1;
-  fi;
-  # Run extracted binary checks outside the checkout so root package.json's packageManager pin cannot redirect it.
-  mkdir -p -- "$work_dir/smoke/home" "$work_dir/smoke/config" "$work_dir/smoke/cache" \
-    "$work_dir/smoke/data" "$work_dir/smoke/state" "$work_dir/smoke/project";
-  binary_version="$(cd -- "$work_dir/smoke/project" && env \
-    HOME="$work_dir/smoke/home" \
-    XDG_CONFIG_HOME="$work_dir/smoke/config" \
-    XDG_CACHE_HOME="$work_dir/smoke/cache" \
-    XDG_DATA_HOME="$work_dir/smoke/data" \
-    XDG_STATE_HOME="$work_dir/smoke/state" \
-    PNPM_CONFIG_MANAGE_PACKAGE_MANAGER_VERSIONS=false \
-    PNPM_CONFIG_UPDATE_NOTIFIER=false \
-    "$extracted_dir/usr/bin/pnpm" --version)";
-  if [[ "$binary_version" != "$upstream_version" ]]; then
-    printf 'Unexpected extracted executable version: expected %s, got %s\n' "$upstream_version" "$binary_version" >&2;
-    exit 1;
-  fi;
-  (
-    cd -- "$work_dir/smoke/project";
-    env \
-      HOME="$work_dir/smoke/home" \
-      XDG_CONFIG_HOME="$work_dir/smoke/config" \
-      XDG_CACHE_HOME="$work_dir/smoke/cache" \
-      XDG_DATA_HOME="$work_dir/smoke/data" \
-      XDG_STATE_HOME="$work_dir/smoke/state" \
-      PNPM_CONFIG_MANAGE_PACKAGE_MANAGER_VERSIONS=false \
-      PNPM_CONFIG_UPDATE_NOTIFIER=false \
-      "$extracted_dir/usr/bin/pnpm" --help > "$work_dir/smoke/help.txt";
-    env \
-      HOME="$work_dir/smoke/home" \
-      XDG_CONFIG_HOME="$work_dir/smoke/config" \
-      XDG_CACHE_HOME="$work_dir/smoke/cache" \
-      XDG_DATA_HOME="$work_dir/smoke/data" \
-      XDG_STATE_HOME="$work_dir/smoke/state" \
-      PNPM_CONFIG_MANAGE_PACKAGE_MANAGER_VERSIONS=false \
-      PNPM_CONFIG_UPDATE_NOTIFIER=false \
-      "$extracted_dir/usr/bin/pnpm" init --bare --no-init-package-manager > "$work_dir/smoke/init.txt";
-  );
-  if ! grep -Fq 'Usage:' "$work_dir/smoke/help.txt" \
-    || [[ ! -s "$work_dir/smoke/project/package.json" ]]; then
-    printf '%s\n' 'The extracted pnpm executable did not pass offline CLI smoke checks.' >&2;
-    exit 1;
-  fi;
 }

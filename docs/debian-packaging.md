@@ -16,7 +16,7 @@ debian-repo/
   <pkg>/
     package.sh              # Package manifest and lifecycle hooks
     debian/                 # Debian packaging definitions managed by this repo
-    docs/debian-packaging.md # Package-specific build/toolchain/smoke notes
+    docs/debian-packaging.md # Package-specific build/toolchain/test notes
     <source-dir>/           # Upstream git submodule (never modified)
 ```
 
@@ -38,7 +38,7 @@ Per-package build dependencies and custom toolchains are declared in `<pkg>/pack
 
 ## Automate Package Builds with `scripts/package-debian.sh`
 
-[`scripts/package-debian.sh`](../scripts/package-debian.sh) reads `<pkg>/package.sh`, copies `<pkg>/<source-dir>/` into a temporary build tree (excluding `.git`, any upstream `debian/`, and local caches), overlays `<pkg>/debian/`, updates `Maintainer` and `debian/changelog` only inside that temporary copy, runs optional package toolchain checks and prefetch hooks, builds and tests offline via `dpkg-buildpackage`, verifies lockfile immutability, `.deb` metadata, Lintian, `dscverify`/`gpgv`, and extracted-binary smoke checks, stages verified artifacts atomically, and optionally imports into a local signed APT repository.
+[`scripts/package-debian.sh`](../scripts/package-debian.sh) reads `<pkg>/package.sh`, copies `<pkg>/<source-dir>/` into a temporary build tree (excluding `.git`, any upstream `debian/`, and local caches), overlays `<pkg>/debian/`, updates `Maintainer` and `debian/changelog` only inside that temporary copy, runs optional package toolchain checks and prefetch hooks, builds and runs official upstream tests offline via `dpkg-buildpackage`, verifies lockfile immutability, `.deb` metadata, Lintian, and `dscverify`/`gpgv`, stages verified artifacts atomically, and optionally imports into a local signed APT repository.
 
 Run on native Debian 13 `amd64` or `arm64`:
 
@@ -210,7 +210,7 @@ This signs build metadata rather than embedding a signature inside each `.deb`. 
 
 ## Verify Built Packages Manually on Debian 13
 
-Inspect package metadata, file layout, Lintian diagnostics, and extracted binary behavior before importing:
+Inspect package metadata, file layout, and Lintian diagnostics before importing:
 
 ```sh
 sudo apt-get install --no-install-recommends lintian;
@@ -221,18 +221,12 @@ package="$PWD/../${pkg}_${version#*:}_${architecture}.deb";
 dpkg-deb --info "$package";
 dpkg-deb --contents "$package";
 lintian "../${pkg}_${version#*:}_${architecture}.changes";
-
-scratch="$(mktemp -d)";
-dpkg-deb --extract "$package" "$scratch";
-# Run the package-specific offline smoke check from <pkg>/docs/debian-packaging.md against "$scratch".
-rm -rf "$scratch";
 ```
 
 Verify installation and removal on a disposable native Debian 13 machine of **each target architecture**:
 
 ```sh
 sudo apt-get install "$package";
-# Run package CLI checks documented in <pkg>/docs/debian-packaging.md.
 sudo apt-get remove "$pkg";
 ```
 

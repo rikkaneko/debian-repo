@@ -7,7 +7,7 @@ Use this playbook when adding a new Debian 13 (Trixie) package `<pkg>` to this r
 1. Inspect the upstream checkout under `<pkg>/<source-dir>/` (build system, version source, toolchain requirements, licenses, runtime binaries/libraries).
 2. Run `scripts/init-package.sh` (which invokes official Debian `dh_make` and `dch` in an isolated temp directory) to generate `<pkg>/debian/`, `<pkg>/package.sh`, and `<pkg>/docs/debian-packaging.md`.
 3. Finalize `<pkg>/debian/control`, `<pkg>/debian/rules`, `<pkg>/debian/copyright`, `<pkg>/debian/<pkg>.install`, `<pkg>/debian/<pkg>.docs`, `<pkg>/debian/clean`, and (only if strictly justified) `<pkg>/debian/<pkg>.lintian-overrides`.
-4. Implement `<pkg>/package.sh` variables and lifecycle hooks (`pkg_check_toolchain`, `pkg_prepare_build`, `pkg_smoke_test`).
+4. Implement `<pkg>/package.sh` variables and lifecycle hooks (`pkg_check_toolchain`, `pkg_prepare_build`, and optional `pkg_check_missing_tools_hint`).
 5. Document package-specific quirks in `<pkg>/docs/debian-packaging.md`.
 6. Add metadata and workflow test coverage in `tests/test_debian_workflow.py` and run `bash -n`, `shellcheck`, and `pytest`.
 7. Verify with a native Debian 13 build (`--action build --no-sign-build`), Lintian inspection, and install/remove test on both `amd64` and `arm64` (or `all` for architecture-independent packages).
@@ -19,7 +19,7 @@ Use this playbook when adding a new Debian 13 (Trixie) package `<pkg>` to this r
 - **Native Debian 13 builds only:** Target Debian 13 (Trixie) natively on `amd64` and `arm64` (or `all` for arch-independent packages). Reject cross-compilation in `debian/rules`.
 - **Default microarchitecture baselines (with overrides):** Compiled binaries target `x86-64-v3` on `amd64` and `armv8.2-a+crypto` on `arm64` by default via `DEBREPO_MARCH`. Every compiled package's `debian/rules` must honor `DEBREPO_MARCH` (including `baseline` to revert to Debian 13's standard baseline) so operators or specific packages can override when needed.
 - **Dynamic shared-library dependencies:** Always use `Depends: ${shlibs:Depends}, ${misc:Depends}` for compiled binaries. Never hardcode `libc6` or shared library SONAME versions.
-- **Immutability and verification:** Do not mutate lockfiles during builds, do not skip tests silently, do not silence Lintian errors without written justification, and never commit `dist/`, `.cache/`, `.deb`, or private keys.
+- **Immutability and verification:** Do not mutate lockfiles during builds, run the upstream project's official test suite offline inside `override_dh_auto_test` in `debian/rules` (do not add separate post-build smoke tests in `package.sh`), do not skip tests silently, do not silence Lintian errors without written justification, and never commit `dist/`, `.cache/`, `.deb`, or private keys.
 - **Coding style:** 2-space soft tabs, semicolons on Bash statements, concise explanatory comments, no emojis, and strict Python `typing` annotations in tests.
 
 ## Step 1: Inspect the Upstream Repository
@@ -32,10 +32,10 @@ Before running `scripts/init-package.sh`, inspect `<pkg>/<source-dir>/` and reco
    - CMake / Meson / Autotools / Make: `CMakeLists.txt`, `meson.build`, `configure`, `Makefile`.
    - Go: `go.mod`, `go.sum` (compare Go version against Debian 13's `golang-go`).
    - Python / Script: `pyproject.toml`, `setup.py`, standalone executables (`Architecture: all` if pure scripts).
-3. **Version authority:** Identify the canonical upstream version file(s) (`Cargo.toml`, `package.json`, `configure.ac`, header files) so `pkg_smoke_test` can verify the built binary's `--version` output matches upstream source.
+3. **Version authority:** Identify the canonical upstream version file(s) (`Cargo.toml`, `package.json`, `configure.ac`, header files) to populate the initial `debian/changelog` version accurately.
 4. **Native C/system libraries:** Identify C compilers, `cmake`, `pkg-config`, `-dev` libraries, or bundled vendored libraries (which may trigger Lintian `embedded-library` checks).
 5. **Licenses and notices:** Read `LICENSE*`, `COPYING*`, `NOTICE*`, `THIRD-PARTY-NOTICES*`, and vendored directories so `debian/copyright` is accurate.
-6. **Offline smoke check:** Identify a fast, deterministic, offline CLI invocation (for example, `--version`, `--help`, or generating sample output in a temp directory without network or daemon access).
+6. **Official test suite:** Identify the upstream project's official offline unit/test command to run inside `override_dh_auto_test` in `debian/rules` (excluding tests that require live network access or unrelated monorepo components).
 
 ## Step 2: Scaffold with Official `dh_make` via `scripts/init-package.sh`
 
@@ -168,20 +168,21 @@ Review and complete every file under `<pkg>/debian/`:
 
 ### Optional Lifecycle Hooks
 
-Hooks execute inside `scripts/package-debian.sh` with access to `repo_root`, `pkg_dir`, `upstream_dir`, `source_dir`, `work_dir`, `cache_dir`, `extracted_dir`, `main_package`, `architecture`, `artifact_arch`, `version`, `jobs`, `profile`, `skip_fetch`, and `missing`:
+Hooks execute inside `scripts/package-debian.sh` with access to `repo_root`, `pkg_dir`, `upstream_dir`, `source_dir`, `work_dir`, `cache_dir`, `architecture`, `artifact_arch`, `version`, `jobs`, `march`, `profile`, `skip_fetch`, and `missing`:
 
 1. `pkg_check_missing_tools_hint`: Prints extra install hints to stderr when tools are missing (for example, `rustup` commands when Debian's `rustc` is intentionally excluded).
 2. `pkg_check_toolchain`: Validates compiler versions and native host targets before staging source.
 3. `pkg_prepare_build`: Runs inside `$source_dir` right before `dpkg-buildpackage`. Fetches dependencies when `[[ "$skip_fetch" == false ]]` and exports offline/build env vars.
-4. `pkg_smoke_test`: Runs after `dpkg-deb --extract "$main_package" "$extracted_dir"`. Must run completely offline, verify `--version` matches upstream source, and exercise at least one functional command.
+
+Do not add extra post-build smoke tests; execute the upstream project's official test suite offline via `override_dh_auto_test` in `<pkg>/debian/rules`.
 
 Reference implementations:
-- Simple Debian-toolchain Rust package: [podlet/package.sh](../podlet/package.sh)
-- Pinned `rustup` + custom profile + isolated XDG smoke test: [pnpm/package.sh](../pnpm/package.sh)
+- Flexible Debian `rustc` or `rustup` Rust package: [podlet/package.sh](../podlet/package.sh)
+- Pinned `rustup` + custom profile Rust package: [pnpm/package.sh](../pnpm/package.sh)
 
 ## Step 5: Document Package Notes and Add Tests
 
-1. Update `<pkg>/docs/debian-packaging.md` with only package-specific details (toolchain provisioning, build flags/profiles, runtime `Recommends`/`Suggests`, Lintian override rationale, and manual smoke test). Link to `../../docs/debian-packaging.md` for all shared build, APT repo, upload, and client instructions.
+1. Update `<pkg>/docs/debian-packaging.md` with only package-specific details (toolchain provisioning, build flags/profiles, official `override_dh_auto_test` scope, runtime `Recommends`/`Suggests`, and Lintian override rationale). Link to `../../docs/debian-packaging.md` for all shared build, APT repo, upload, and client instructions.
 2. Add metadata assertions and isolated workflow tests for `<pkg>` in `tests/test_debian_workflow.py`.
 3. Run static and automated checks:
    ```sh

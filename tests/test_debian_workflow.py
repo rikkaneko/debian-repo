@@ -241,12 +241,7 @@ class TestPackageDebianWorkflow(unittest.TestCase):
       "PKG_ARCHITECTURES=(all);\n"
       "PKG_REQUIRED_FILES=(hello.sh);\n"
       "PKG_BUILD_DEPS=();\n"
-      "PKG_BUILD_TOOLS=();\n"
-      "pkg_smoke_test() {\n"
-      "  local out;\n"
-      "  out=\"$(\"$extracted_dir/usr/bin/hello-script\" --version)\";\n"
-      "  if [[ \"$out\" != 'hello-script 1.0.0' ]]; then exit 1; fi;\n"
-      "}\n",
+      "PKG_BUILD_TOOLS=();\n",
       encoding="utf-8",
     )
 
@@ -331,48 +326,8 @@ if len(args) == 2 and args[0] in ("--info", "--contents"):
   print(json.dumps(data))
   sys.exit(0)
 if len(args) == 3 and args[0] == "--extract":
-  pkg, dest = pathlib.Path(args[1]), pathlib.Path(args[2])
-  meta = json.loads(pkg.read_text(encoding="utf-8"))
-  name = meta["Package"]
-  bin_path = dest / "usr/bin" / name
-  bin_path.parent.mkdir(parents=True, exist_ok=True)
-  if name == "pnpm":
-    ver = os.environ.get("FAKE_EXTRACTED_VERSION", "12.30.1")
-    fail_init = os.environ.get("FAKE_FAIL_SMOKE_INIT", "0") == "1"
-    bin_path.write_text(
-      "#!/usr/bin/env bash\\n"
-      f"printf 'smoke-cwd=%s manage=%s args=%s\\\\n' \\"$PWD\\" \\"${{{{PNPM_CONFIG_MANAGE_PACKAGE_MANAGER_VERSIONS:-}}}}\\" \\"$*\\" >> {str(self.log_file)!r};\\n"
-      "if [[ \\"$1\\" == --version ]]; then\\n"
-      f"  printf '%s\\\\n' {{ver!r}};\\n"
-      "elif [[ \\"$1\\" == --help ]]; then\\n"
-      "  printf 'Usage: pnpm [OPTIONS] <COMMAND>\\\\n';\\n"
-      "elif [[ \\"$1\\" == init ]]; then\\n"
-      f"  if [[ {{int(fail_init)}} == 1 ]]; then exit 0; fi;\\n"
-      "  printf '{{\\\"name\\\": \\\"smoke\\\"}}\\\\n' > package.json;\\n"
-      "fi;\\n",
-      encoding="utf-8",
-    )
-  elif name == "podlet":
-    ver = os.environ.get("FAKE_EXTRACTED_VERSION", "0.3.2")
-    bad_quadlet = os.environ.get("FAKE_FAIL_QUADLET", "0") == "1"
-    bin_path.write_text(
-      "#!/usr/bin/env bash\\n"
-      "if [[ \\"$1\\" == --version ]]; then\\n"
-      f"  printf 'podlet %s\\\\n' {{ver!r}};\\n"
-      "else\\n"
-      f"  if [[ {{int(bad_quadlet)}} == 1 ]]; then printf 'broken\\\\n'; exit 0; fi;\\n"
-      "  printf '[Container]\\nImage=quay.io/podman/hello\\n';\\n"
-      "fi;\\n",
-      encoding="utf-8",
-    )
-  else:
-    bin_path.write_text(
-      "#!/usr/bin/env bash\\n"
-      f"printf '%s 1.0.0\\\\n' {{name!r}};\\n",
-      encoding="utf-8",
-    )
-  bin_path.chmod(0o755)
-  sys.exit(0)
+  sys.stderr.write("unexpected dpkg-deb --extract invocation\\n")
+  sys.exit(1)
 sys.exit(1)
 """,
     )
@@ -765,8 +720,6 @@ print(val)
     self.assertIn("has_podlet=0 has_node_modules=0 has_git=0", log_text)
     self.assertIn("deb_opts=parallel=2 deb_profiles= march=x86-64-v3 cargo_profile=release offline=true", log_text)
     self.assertIn(f"--sign-key={FINGERPRINT_A} --force-sign", log_text)
-    self.assertIn("manage=false args=--version", log_text)
-    self.assertIn("manage=false args=init --bare --no-init-package-manager", log_text)
 
   def test_pnpm_rust_toolchain_and_install_deps_and_profile_debug(self) -> None:
     # Older rustc is rejected with rustup instructions.
@@ -809,9 +762,10 @@ print(val)
     self.assertIn("cmake", apt_installs[0])
     self.assertNotIn(" rustc", apt_installs[0])
     self.assertNotIn(" cargo", apt_installs[0])
+    self.assertNotIn(" jq", apt_installs[0])
     self.assertIn("--pinentry-mode error", log_text)
 
-  def test_podlet_build_install_deps_and_quadlet_smoke_check(self) -> None:
+  def test_podlet_build_and_install_deps_toolchain_checks(self) -> None:
     out_dir: Path = self.root / "out-podlet"
     repo_dir: Path = self.root / "shared-repo"
     res: subprocess.CompletedProcess[str] = self._run_workflow(
@@ -835,8 +789,8 @@ print(val)
     self.assertTrue((out_dir / "0.3.2-1/amd64/podlet_0.3.2-1_amd64.deb").is_file())
     log_text: str = self.log_file.read_text(encoding="utf-8")
     apt_installs: List[str] = [line for line in log_text.splitlines() if line.startswith("apt-get install ")]
-    # When cargo/rustc are already on PATH (e.g., rustup), --install-deps must not install conflicting APT cargo/rustc.
-    self.assertIn(" jq", apt_installs[0])
+    # When cargo/rustc are already on PATH (e.g., rustup), --install-deps must not install conflicting APT cargo/rustc or jq.
+    self.assertNotIn(" jq", apt_installs[0])
     self.assertNotIn(" cargo", apt_installs[0])
     self.assertNotIn(" rustc", apt_installs[0])
 
@@ -858,28 +812,6 @@ print(val)
     self.assertNotEqual(res_old.returncode, 0)
     self.assertIn("podlet requires rustc >= 1.85", res_old.stderr)
     self.assertIn("rustup", res_old.stderr)
-
-    # Broken Quadlet output must fail smoke check and publish nothing.
-    out_fail: Path = self.root / "out-podlet-fail"
-    res_fail: subprocess.CompletedProcess[str] = self._run_workflow(
-      [
-        "--package",
-        "podlet",
-        "--action",
-        "build",
-        "--username",
-        "Podlet Maint",
-        "--email",
-        "maint@example.com",
-        "--no-sign-build",
-        "--output-dir",
-        str(out_fail),
-      ],
-      extra_env={"FAKE_FAIL_QUADLET": "1"},
-    )
-    self.assertNotEqual(res_fail.returncode, 0)
-    self.assertIn("expected Quadlet", res_fail.stderr)
-    self.assertFalse((out_fail / "0.3.2-1/amd64").exists())
 
     # When rustc is absent from PATH, missing-tool guidance and --install-deps both include cargo/rustc.
     (self.fake_bin / "rustc").unlink()
@@ -984,12 +916,11 @@ print(val)
 
   def test_verification_failures_cleanup_and_publish_nothing(self) -> None:
     cases: List[Tuple[str, Dict[str, str], str]] = [
+      ("build-or-official-test-fail", {"FAKE_FAIL_BUILD": "1"}, ""),
       ("lockfile-drift", {"FAKE_MUTATE_LOCKFILE": "1"}, ""),
       ("wrong-package-name", {"FAKE_BUILT_PKG_NAME": "other"}, "Unexpected Package"),
       ("lintian-fail", {"FAKE_FAIL_LINTIAN": "1"}, ""),
       ("dscverify-fail", {"FAKE_FAIL_DSCVERIFY": "1"}, ""),
-      ("bad-extracted-version", {"FAKE_EXTRACTED_VERSION": "0.0.1"}, "Unexpected extracted executable version"),
-      ("failed-smoke-init", {"FAKE_FAIL_SMOKE_INIT": "1"}, "did not pass offline CLI smoke checks"),
     ]
     for label, extra_env, expected_stderr in cases:
       with self.subTest(case=label):

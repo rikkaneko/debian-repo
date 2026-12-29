@@ -1,5 +1,5 @@
 # Package manifest for podlet. Sourced by scripts/package-debian.sh.
-# Keeps upstream podlet/podlet untouched while preserving Debian 13 Rust build and Quadlet smoke checks.
+# Keeps upstream podlet/podlet untouched while enforcing Rust >= 1.85 and offline Cargo builds.
 
 # shellcheck disable=SC2034
 PKG_NAME='podlet';
@@ -16,12 +16,12 @@ PKG_REQUIRED_FILES=(
 PKG_SOURCE_EXCLUDES=();
 # Only request Debian's cargo/rustc APT packages when absent from PATH so an existing rustup toolchain is never conflicted.
 # shellcheck disable=SC2034
-PKG_BUILD_DEPS=(jq);
+PKG_BUILD_DEPS=();
 if ! command -v cargo >/dev/null 2>&1 || ! command -v rustc >/dev/null 2>&1; then
   PKG_BUILD_DEPS+=(cargo rustc);
 fi;
 # shellcheck disable=SC2034
-PKG_BUILD_TOOLS=(cargo rustc jq);
+PKG_BUILD_TOOLS=(cargo rustc);
 # shellcheck disable=SC2034
 PKG_CACHE_MOUNT_REL='.debian-cargo-home';
 # shellcheck disable=SC2034
@@ -87,22 +87,4 @@ pkg_prepare_build() {
     CARGO_NET_OFFLINE=false cargo fetch --locked --target "$rust_target";
   fi;
   export CARGO_NET_OFFLINE=true;
-}
-
-# Verify the extracted podlet binary reports the Cargo version and generates a valid Quadlet file.
-pkg_smoke_test() {
-  local binary_version upstream_version;
-  binary_version="$("$extracted_dir/usr/bin/podlet" --version)";
-  upstream_version="$(cargo metadata --locked --offline --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "podlet") | .version')";
-  if [[ -z "$upstream_version" || "$binary_version" != "podlet $upstream_version" ]]; then
-    printf 'Unexpected extracted executable version: %s\n' "$binary_version" >&2;
-    exit 1;
-  fi;
-  "$extracted_dir/usr/bin/podlet" --skip-services-check --podman-version 5.4 \
-    podman run quay.io/podman/hello > "$work_dir/smoke.container";
-  if ! grep -Fxq '[Container]' "$work_dir/smoke.container" \
-    || ! grep -Fxq 'Image=quay.io/podman/hello' "$work_dir/smoke.container"; then
-    printf '%s\n' 'The extracted executable did not generate the expected Quadlet.' >&2;
-    exit 1;
-  fi;
 }

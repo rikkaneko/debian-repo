@@ -605,11 +605,6 @@ if [[ "$action" != repo ]]; then
     dscverify --no-conf --no-default-keyrings --keyring "$work_dir/keyring.gpg" "$changes" "$buildinfo";
     for file in "$changes" "$buildinfo"; do gpgv --keyring "$work_dir/keyring.gpg" "$file"; done;
   fi;
-  extracted_dir="$work_dir/extracted";
-  dpkg-deb --extract "$main_package" "$extracted_dir";
-  if declare -F pkg_smoke_test >/dev/null; then
-    pkg_smoke_test;
-  fi;
 
   publish_dir="$(mktemp -d "$output_dir/$version/.$artifact_arch.XXXXXX")";
   shopt -s nullglob;
